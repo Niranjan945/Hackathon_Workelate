@@ -60,7 +60,7 @@ def prepare(tables):
            'docs': {(d['org'], d['id']): d for d in tables['documents']},
            'access': {}, 'children': {}, 'mail': {}}
     ctx['staff_by_email'] = {(s['org'], s['email']): s for s in tables['staff']}
-    for name in ('mail', 'policy', 'signoffs', 'chat', 'handoffs'):
+    for name in ('mail', 'policy', 'signoffs', 'chat', 'handoffs', 'reminders'):
         ctx[name] = {}
         for r in tables[name]:
             ctx[name].setdefault((r['org'], r['room']), []).append(r)
@@ -271,16 +271,47 @@ def followup(task, agr, ctx, now, explain=None):
             'receipt': receipt['id'] if receipt else None}
 
 
+def next_step(task, agr, apv, fup, ctx, now):
+    """Choose the first applicable action from the GUIDE table and propose one reminder change for the task."""
+    receipt = fup['receipt'] is not None
+    expired = fup['state'] == 'expired'
+    if receipt:
+        action = 'closed'
+    elif agr and now >= ts(agr['cutoff']):
+        action = 'escalate'
+    elif apv and apv['paused']:
+        action = 'pause_contact'
+    elif apv and apv['cleared']:
+        action = 'review_price'
+    else:
+        action = 'request_hold'
+    row = latest([r for r in ctx['reminders'].get((task['org'], task['room']), []) if r['task'] == task['id']], now)
+    live = row if row and row['status'] == 'open' else None
+    if receipt or expired:
+        ring, reminder = None, ('cancel' if live else 'none')
+    else:
+        ring = ist(ts(task['due']) - timedelta(minutes=15))
+        if not live:
+            reminder = 'create'
+        elif live['owner'] == fup['owner'] and ist(ts(live['due'])) == ring:
+            reminder = 'keep'
+        else:
+            reminder = 'replace'
+    return {'action': action, 'reminder': reminder, 'ring': ring, 'ledger': row['id'] if row else None}
+
+
 def answer(q, ctx):
-    """Apply the access gate, then return the agreement, price, approval and followup groups (next not implemented yet)."""
+    """Apply the access gate, then return all five groups as a pure function of the inputs."""
     now = ts(q['at'])
     task = ctx['tasks'].get((q['org'], q['task']))
     if not task or not can_view(q, task, ctx, now):
         return {g: None for g in GROUPS}
     agr = agreement(task, ctx, now)
     prc = price(task, agr, ctx, now)
-    return {'agreement': agr, 'price': prc, 'approval': approval(task, prc, ctx, now),
-            'followup': followup(task, agr, ctx, now)}
+    apv = approval(task, prc, ctx, now)
+    fup = followup(task, agr, ctx, now)
+    return {'agreement': agr, 'price': prc, 'approval': apv, 'followup': fup,
+            'next': next_step(task, agr, apv, fup, ctx, now)}
 
 
 def main():
