@@ -6,6 +6,76 @@ WorkElate renewal track: *"Are the 12 buses booked?"* All our work is in
 [`WorkElate-Both-Participants/WorkElate-Both-Participants/Renewal/`](WorkElate-Both-Participants/WorkElate-Both-Participants/Renewal/).
 The full submission note is [`SUBMISSION.md`](WorkElate-Both-Participants/WorkElate-Both-Participants/Renewal/SUBMISSION.md).
 
+## The idea
+
+**The gap.** AI at work says "Done" when it isn't. WorkElate track 2 asks for "a 'done' you can believe". A wrong "done" can mean:
+- a missed cut-off;
+- the wrong price paid;
+- the wrong approval trusted.
+
+**Proof before Done has 3 rules:**
+
+| # | Rule | How |
+| ---: | --- | --- |
+| 1 | **Rules decide** | `answer.py` computes the truth from the records. No AI guessing. |
+| 2 | **AI only explains** | Gemini rewords the computed answer. It never decides it. |
+| 3 | **Code checks the AI** | Every number and ID must exist in the answer, and there is no "done" without a receipt. Anything else is blocked. |
+
+| | |
+| --- | --- |
+| **Who it's for** | Procurement and ops leads like Leena, and WorkElate Chief itself, which calls `/verify` before saying "Done". |
+| **Why it matters** | A per-seat trust layer for finance and procurement teams. It prevents costly wrong actions, and the answers cost no model fees. |
+| **What's different** | Every answer shows the record that proves it and the trap it rejected. |
+
+## Tech stack
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Engine | Python 3 standard library only (`answer.py`) | Deterministic, no model or network, fast, reproducible. |
+| UI | Streamlit (`app.py`), deployed on Streamlit Community Cloud | A quick, clean web view of the same answers. |
+| LLM | Google Gemini `gemini-3.8-flash` via `google-genai`, `thinking_level` low | Wording only, and always verified. |
+| Verifier | `narrate.py` + `proof_api.py` (stdlib `http.server`, `POST /verify`) | Blocks any text whose numbers, IDs or "done" claim the answer doesn't support. |
+| Tests and bench | `tests.py`, `bench.py` against `baseline.py`; WorkElate's `check.py` scorer | Proves correctness, robustness and speed. |
+| Built with | VS Code + Claude Code on Windows 11 | |
+
+## How we built it
+
+1. Researched the real pain behind the 3 tracks and picked Track 2.
+2. Chose the Renewal challenge for its stronger revenue story: procurement spend.
+3. Built the engine one group at a time (agreement, price, approval, followup, next) and checked each with `check.py`.
+4. Hardened it against duplicates, conflicting copies, corrupt lines and bad timestamps, with per-group fault isolation and identical output when run twice. Ideas came from past winners' write-ups.
+5. Proved the speed against a naive full-scan baseline.
+6. Added Gemini for wording only, guarded by the verifier, with a template fallback.
+7. Built the UI in WorkElate's style: the Hub, and Chief's draft card marked "not sent".
+8. Added `/verify` and `chief_demo.py` to show how it plugs into Chief.
+
+**Rejected on purpose:** voice agents, RAG, and letting the LLM decide answers. They added time risk and were not trustworthy enough.
+
+## Research behind it
+
+Sources as researched on 12–13 Dec 2026.
+
+**The pain**
+
+| Source | Finding |
+| --- | --- |
+| BetterUp Labs + Stanford (Sep 2025) | 40% of workers received AI "workslop" in the last month. Each one took about 1 h 51 min to deal with, about $186 per employee per month. |
+| KPMG + University of Melbourne (2025) | 66% rely on AI output without checking it. 56% made mistakes at work because of AI. |
+| Deloitte Australia (Oct 2025) | Partially refunded an AU$440k government report that had AI-fabricated references. |
+
+**The market**
+
+| Company | Note |
+| --- | --- |
+| Zip (procurement) | Valued at $2.2B |
+| Vendr | YC S19 |
+| Mandel AI | YC S23 |
+| Dexter | YC F24 |
+
+**The gap:** these tools automate actions. None proves a "done" claim against the records before it is reported. That is our layer.
+
+**WorkElate fit:** Chief says it "re-reads every change" and that "every action is logged". We extend that to checking claims such as "done" or "8%".
+
 ## Live demo
 
 **https://hackathonworkelate-dhj5x53ymtip7wodzfajhf.streamlit.app/**
