@@ -280,11 +280,107 @@ def verify(text, fact_sheet, draft, draft_ok):
     return True, 'every number and record ID matches the computed answer'
 
 
-CHAT_PROMPT = """You are Chief, WorkElate's assistant, answering Leena (a procurement lead) in at most 80 words.
-Answer ONLY from the FACTS JSON. If FACTS do not answer the question, say you can only speak to this renewal's
-records. Same STRICT RULES: copy every amount, percentage, time and record ID exactly as written in FACTS; do not
-calculate, round, convert or invent numbers, dates or IDs; 24-hour HH:MM times; no JSON field names, no "null".
-Never claim anything was sent or booked by you; drafts are only drafts.
+# ---------- Ask Chief: one tool per intent ----------
+
+ROUTES = [  # first match wins; order matters ("Draft the HOLD email" must reach draft_hold, not followup)
+    ('draft_hold', ('draft', 'email', 'e-mail', 'write', 'mail')),
+    ('what_changed', ('changed', 'change', 'new', 'happened', 'update', 'since')),
+    ('agreement', ('contract', 'agreement', 'deal', 'rider', 'signed terms')),
+    ('approval', ('approv', 'vp', 'finance', 'sign', 'cleared', 'limit')),
+    ('price', ('price', 'increase', '%', 'cost', 'pay', 'expensive', 'quote', 'cheap', 'rate')),
+    ('owner', ('who', 'act', 'owner', 'responsib', 'whose', 'next step', 'do now', 'should')),
+    ('followup', ('book', 'hold', 'safe', 'saved', 'reserv', 'bus', 'secure')),
+]
+
+
+def route(question):
+    """Pick the tool for a question by keyword intent; unknown questions get the full summary."""
+    text = question.lower()
+    for tool, words in ROUTES:
+        if any(w in text for w in words):
+            return tool
+    return 'summary'
+
+
+def tool_facts(tool, v, prev=None):
+    """The slice of the computed view that one tool may use (and the only thing sent to Gemini for it)."""
+    a, d, t = v['answer'], v['display'], v['traps']
+    base = {'question_time': d['question_time'], 'cutoff_time': d['cutoff_time'], 'minutes_to_cutoff': d['minutes_to_cutoff']}
+    if tool == 'followup':
+        return dict(base, followup=a['followup'], desk=a['agreement']['desk'], lot=a['agreement']['lot'],
+                    owner=d['owner'], promised_by=d['promised_by'], rejected_record=t['followup'])
+    if tool == 'price':
+        keys = ('quote_revision', 'quoted_annual', 'increase', 'increase_percent', 'year_one', 'current_charge',
+                'supplier_claim', 'fleet_only_increase', 'dispatch_left_out')
+        return dict(base, price=a['price'], display={k: d.get(k) for k in keys}, rejected_record=t['price'])
+    if tool == 'approval':
+        return dict(base, approval=a['approval'], vp_vote=d['vp_vote'], finance_vote=d['finance_vote'],
+                    increase_percent=d['increase_percent'], rejected_record=t['approval'])
+    if tool == 'owner':
+        return dict(base, owner=d['owner'], handoff=a['followup']['handoff'], promised_by=d['promised_by'],
+                    state=a['followup']['state'], next=a['next'], reminder_time=d['reminder_time'])
+    if tool == 'agreement':
+        return dict(base, agreement=a['agreement'], original_charge=d['original_charge'], current_charge=d['current_charge'],
+                    rejected_record=t['agreement'])
+    if tool == 'what_changed':
+        return dict(base, previous_time=prev['time'] if prev else None,
+                    changes=D.changes(prev['answer'], a) if prev else ['this is the first time on the clock'])
+    return facts(v)
+
+
+def tool_template(tool, v, prev=None):
+    """A short deterministic answer per tool, written only from the computed view at the selected time."""
+    a, d, t = v['answer'], v['display'], v['traps']
+    agr, prc, apv, fup, nxt = (a[g] for g in A.GROUPS)
+    now = d['question_time']
+    if tool == 'followup':
+        if fup['receipt']:
+            return 'Yes. At %s the buses are held: HOLD %s reached %s (%s). Price is a separate decision.' % (
+                now, fup['receipt'], agr['desk'], fup['state'])
+        return 'No. At %s no valid HOLD has reached %s. %s minutes are left before the %s cut-off. Watch out: %s.' % (
+            now, agr['desk'], d['minutes_to_cutoff'], d['cutoff_time'], t['followup'])
+    if tool == 'price':
+        if not prc:
+            return 'At %s there is no valid supplier quote yet.' % now
+        line = 'At %s the verified increase is %s: %s a year instead of %s today (+%s). Year one is %s.' % (
+            now, d['increase_percent'], d['quoted_annual'], d['current_charge'], d['increase'], d['year_one'])
+        if d.get('supplier_claim') and d.get('dispatch_left_out'):
+            line += ' The supplier said %s, which counts Fleet only and leaves out mandatory Dispatch (%s a year).' % (
+                d['supplier_claim'], d['dispatch_left_out'])
+        return line
+    if tool == 'approval':
+        return 'At %s the price is %s under policy %s. Over the limit: %s. VP vote: %s. Finance vote: %s. Chat messages never count as approval.' % (
+            now, 'approved' if apv['cleared'] else 'NOT approved', apv['policy'], 'yes' if apv['over_limit'] else 'no',
+            d['vp_vote'] or 'none', d['finance_vote'] or 'none')
+    if tool == 'owner':
+        who = d['owner'] + (' (handoff %s)' % fup['handoff'] if fup['handoff'] else '')
+        return 'At %s %s owns this. Next step: %s. Reminder: %s%s.' % (
+            now, who, nxt['action'].replace('_', ' '), nxt['reminder'], ' at %s' % d['reminder_time'] if d['reminder_time'] else '')
+    if tool == 'draft_hold':
+        if not v['draft']:
+            return 'At %s no HOLD draft is needed: the next step is %s.' % (now, nxt['action'].replace('_', ' '))
+        dr = v['draft']
+        return 'Drafted at %s, not sent. From %s to %s, subject "%s": %s' % (
+            now, d['owner'], dr['to'], dr['subject'], dr['body'].replace('\n', ' '))
+    if tool == 'agreement':
+        return 'Signed contract %s, lot %s, riders %s. Today it costs %s a year (originally %s). HOLD desk %s, cut-off %s.' % (
+            agr['source'], agr['lot'], ', '.join(agr['riders']) or 'none', d['current_charge'], d['original_charge'],
+            agr['desk'], d['cutoff_time'])
+    if tool == 'what_changed':
+        if not prev:
+            return 'At %s this is the first time on the clock, so nothing has changed yet.' % now
+        changes = D.changes(prev['answer'], a)
+        return ('Since %s: %s.' % (prev['time'], '; '.join(changes))) if changes else 'Nothing changed between %s and %s.' % (prev['time'], now)
+    return template_text(v)
+
+
+CHAT_PROMPT = """You are Chief, WorkElate's assistant, answering Leena (a procurement lead) in at most 70 words.
+Answer ONLY her question, ONLY from the FACTS JSON (the "%s" tool's view at %s). FACTS.verified_answer is the checked
+answer to this kind of question: rephrase it plainly and directly (start with yes/no when the question is yes/no);
+you may add detail from the other FACTS but never contradict verified_answer.
+STRICT RULES: copy every amount, percentage, time and record ID exactly as written in FACTS; do not calculate, round,
+convert or invent numbers, dates or IDs; 24-hour HH:MM times; no JSON field names, no "null". Never claim anything was
+sent or booked; drafts are only drafts.
 
 FACTS:
 %s
@@ -293,50 +389,37 @@ LEENA ASKS: %s
 """
 
 
-def chief_fallback(question, v):
-    """A rule-based answer from the computed view, used when Gemini is unavailable or its text is rejected."""
-    a, d = v['answer'], v['display']
-    text = question.lower()
-    fup, prc, apv, nxt = a['followup'], a['price'], a['approval'], a['next']
-    if any(w in text for w in ('price', '%', 'cost', 'increase', 'pay', 'expensive')) and prc:
-        line = 'The verified increase is %s (%s a year).' % (d['increase_percent'], d['increase'])
-        if d.get('supplier_claim') and d.get('dispatch_left_out'):
-            line += ' The supplier quoted %s, which counts Fleet only and leaves out mandatory Dispatch (%s a year).' % (
-                d['supplier_claim'], d['dispatch_left_out'])
-        return line + ' Approval: %s.' % ('cleared' if apv['cleared'] else 'not cleared')
-    if any(w in text for w in ('do', 'next', 'now', 'should')) and nxt:
-        return 'Next step: %s. %s' % (nxt['action'].replace('_', ' '), 'A HOLD draft is ready for your review; it is not sent.'
-                                        if v.get('draft') else '')
-    if fup and fup['receipt']:
-        return 'Yes. HOLD %s reached the bus desk, so the buses are held. Price is a separate decision.' % fup['receipt']
-    if fup:
-        return 'Not yet. No valid HOLD has reached %s. The cut-off is %s.' % (a['agreement']['desk'], d['cutoff_time'])
-    return template_text(v)
-
-
-def ask_chief(question, v, env=None):
-    """Answer a chat question: Gemini on the fact sheet if its text verifies, else the rule-based answer + badge."""
-    fallback = chief_fallback(question, v)
+def ask_chief(question, v, prev=None, env=None, use_gemini=True):
+    """Route the question to one tool; answer with Gemini on that tool's facts if it verifies, else the tool's template.
+    Returns (text, tool, source, badge) where badge is None when the answer was checked."""
+    tool = route(question)
+    template = tool_template(tool, v, prev)
+    if tool == 'draft_hold':  # the draft is shown verbatim, never reworded; its check is the privacy check
+        if v['draft'] and not v['draft_ok']:
+            return template, tool, 'template', 'Draft rejected: it would leak ' + ', '.join(v['draft_hits'])
+        return template, tool, 'template + privacy check', None
+    if not use_gemini:
+        return template, tool, 'template', None
     env = env if env is not None else load_env()
     key, model = env.get('GEMINI_API_KEY') or os.environ.get('GEMINI_API_KEY'), env.get('GEMINI_MODEL') or os.environ.get('GEMINI_MODEL')
     if not key or not model:
-        return fallback, 'template', 'Gemini text rejected: GEMINI_API_KEY or GEMINI_MODEL missing in .env'
-    sheet = facts(v)
+        return template, tool, 'template', 'Gemini text rejected: GEMINI_API_KEY or GEMINI_MODEL missing in .env'
+    sheet = dict(tool_facts(tool, v, prev), verified_answer=template)
     try:
         from google import genai
         from google.genai import types
         client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=60000))
         reply = client.models.generate_content(
-            model=model, contents=CHAT_PROMPT % (json.dumps(sheet, ensure_ascii=False, indent=1), question[:500]),
+            model=model, contents=CHAT_PROMPT % (tool, v['display']['question_time'],
+                                                 json.dumps(sheet, ensure_ascii=False, indent=1), question[:500]),
             config=types.GenerateContentConfig(temperature=0.2, thinking_config=types.ThinkingConfig(thinking_level='low')))
         text = (reply.text or '').strip()
     except Exception as err:
-        return fallback, 'template', 'Gemini text rejected: API error (%s)' % type(err).__name__
-    # the question itself may contain numbers the facts do not; only Gemini's text is checked against the facts
+        return template, tool, 'template', 'Gemini text rejected: API error (%s)' % type(err).__name__
     ok, reason = verify(text, sheet, v['draft'], v['draft_ok'])
     if not ok:
-        return fallback, 'template', 'Gemini text rejected: ' + reason
-    return text, 'gemini:' + model, None
+        return template, tool, 'template', 'Gemini text rejected: ' + reason
+    return text, tool, 'gemini:' + model, None
 
 
 def explain(v, use_gemini=True, env=None):
