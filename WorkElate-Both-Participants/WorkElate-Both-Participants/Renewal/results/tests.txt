@@ -1,0 +1,8 @@
+PASS  clean copy runs  (121 answer lines)
+PASS  (a) duplicated events -> identical output, no conflict warning  (access+5, chat+5, documents+5, handoffs+7, mail+27, policy+5, reminders+6, signoffs+5, staff+5, tasks+5)
+PASS  (a) conflicting duplicate id -> first copy kept, conflict warned  (warning: conflict: mail id x1621e74b446a repeated with different content; kept the first copy)
+PASS  (b) corrupt JSON line -> no crash, warning, identical output  (warning: mail.jsonl line 334 skipped: Expecting value: line 2 column 1 (char 39))
+PASS  (b) bad timestamp record -> no crash, only affected groups null  (pilot row: followup, next null)
+PASS  (c) run twice -> byte-identical
+6/6 tests passed
+exit 0

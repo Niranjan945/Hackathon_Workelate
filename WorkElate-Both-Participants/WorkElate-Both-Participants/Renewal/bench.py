@@ -1,6 +1,7 @@
 """Benchmark answer.py (indexed entry) against baseline.py (naive scans) at both company sizes.
 
-Usage: python bench.py
+Usage: python bench.py              one run per row (the SUBMISSION.md table)
+       python bench.py --repeat 5   N fresh timing runs per row: median and min-max of total and update time
 Each measurement runs in a fresh Python process. Time runs do not use tracemalloc; memory runs do.
 """
 import json
@@ -108,7 +109,28 @@ def main():
         print(n)
 
 
+def repeats(n):
+    """Time each row n times in fresh processes and print the median and min-max of total and update time."""
+    import statistics
+    tmp = Path(tempfile.mkdtemp(prefix='renewal-bench-'))
+    print('Machine: %s, %s, Python %s, %d logical CPUs' % (platform.platform(), platform.processor() or platform.machine(),
+                                                         platform.python_version(), os.cpu_count()))
+    print('%d fresh-process timing runs per row (no tracemalloc). Same method as the single-run table.\n' % n)
+    print('| People | Approach | Total seconds: median (min-max) | Time after one update: median (min-max) |')
+    print('| ---: | --- | ---: | ---: |')
+    for size, label, opening in SIZES:
+        folder = HERE / 'data' / size / 'renewal'
+        for approach, name in (('baseline', 'Baseline'), ('entry', 'Entry')):
+            runs = [measure(approach, folder, tmp / 'r.jsonl', opening, memory=False) for _ in range(n)]
+            tot, upd = [r['total'] for r in runs], [r['update'] * 1000 for r in runs]
+            print('| %s | %s | %.2f (%.2f-%.2f) | %.1f ms (%.1f-%.1f) |' % (
+                label, name, statistics.median(tot), min(tot), max(tot), statistics.median(upd), min(upd), max(upd)), flush=True)
+
+
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--repeat':
+        repeats(int(sys.argv[2]))
+        sys.exit()
     if len(sys.argv) > 1 and sys.argv[1] == '--child':
         _, _, approach, folder, out_path, opening, memory = sys.argv
         child(approach, Path(folder), out_path, opening, memory == '1')

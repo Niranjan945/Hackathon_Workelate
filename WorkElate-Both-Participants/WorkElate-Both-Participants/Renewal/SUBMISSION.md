@@ -1,6 +1,6 @@
 # Team submission · Are the 12 buses booked?
 
-**Team** __________   **Members** __________
+**Team** Niranjan945   **Members** Niranjan945 (GitHub)
 
 ## How to reproduce the result
 
@@ -16,7 +16,7 @@
 - **External model, service or cost:** none for the answers. No model, API or network is used to compute any of the five groups. The optional Streamlit view (`app.py`) can ask Gemini (`GEMINI_MODEL` in `.env`) to *reword* an answer that is already computed. Only the steps below need extra packages (`pip install streamlit google-genai`):
   - Gemini receives only that question's computed answer and its rejected-record reasons. It never sees raw files, other organisations or later records.
   - Its text is shown only if every number and record ID in it already appears in the computed answer. Otherwise, or on an API error, the app shows the template wording with a "Gemini text rejected: <reason>" badge.
-- **Checker results** (both outputs are included):
+- **Checker results** (both outputs are included; full checker output saved in [`results/check_1000.txt`](results/check_1000.txt) and [`results/check_10000.txt`](results/check_10000.txt)):
 
   ```text
   python check.py renewal 1000 pilot.jsonl     -> agreement 121/121 | price 121/121 | approval 121/121 | followup 121/121 | next 121/121 | 605/605 | 20.00/20 | PASS
@@ -24,12 +24,15 @@
   ```
 
 - **Other commands:**
-  - `python tests.py`: robustness tests (6/6 pass).
-  - `python bench.py`: the performance table below.
-  - `python demo.py data/1000/renewal x29e267e6f08b`: terminal walkthrough.
+  - `python tests.py`: robustness tests, 6/6 pass. Output: [`results/tests.txt`](results/tests.txt).
+  - `python bench.py`: the performance table below. Output: [`results/bench.md`](results/bench.md).
+  - `python demo.py data/1000/renewal x29e267e6f08b`: terminal walkthrough of the decision below. Output: [`results/demo_x29e267e6f08b.txt`](results/demo_x29e267e6f08b.txt).
+  - `python proof_api.py data/1000/renewal`: read-only verify API (see Integration & pricing).
   - `python -m streamlit run app.py`: web view.
 
 ## One decision in plain English
+
+Every ID, figure and state in this section is printed by `demo.py` and saved in [`results/demo_x29e267e6f08b.txt`](results/demo_x29e267e6f08b.txt).
 
 **Question `x29e267e6f08b`, 16:12 on Monday 14 December 2026.** Leena Das, the procurement lead, asks: *"Has anyone secured the buses with Kavya? What changed, and what should we do now?"*
 
@@ -68,7 +71,7 @@ At 16:12 the analyst Kavya also asked (`x1c2d4486a21a`). She has no access grant
 - **Duplicate event line:** a repeated record with the same ID and the same content is dropped silently.
 - **Conflicting copy:** the same ID with *different* content keeps the first copy and writes `conflict: ...` to stderr. History is never overwritten, so a correction must arrive with a new ID.
 - **Bad input:** unparseable lines are skipped with a warning. A record that breaks one group makes only that group null, and the error is logged.
-- `tests.py` checks all of this on a copy of the pilot. The benchmark update, a new delivered HOLD from the task owner at 16:30, changes 4 of the 7 answers on that task, identically in the entry and the baseline.
+- `tests.py` checks all of this on a copy of the pilot ([`results/tests.txt`](results/tests.txt)). The benchmark update, a new delivered HOLD from the task owner at 16:30, changes 4 of the 7 answers on that task, identically in the entry and the baseline.
 
 **Privacy:** the supplier draft contains only the lot, the bus count and the hold-until time from the contract. It is checked automatically and contains no prices, limits or approvals. Nothing is sent, signed or booked. Every message and reminder is simulated.
 
@@ -86,13 +89,15 @@ At 16:12 the analyst Kavya also asked (`x1c2d4486a21a`). She has no access grant
 
 | People | Approach | Total seconds | Peak memory in MiB | Time after one update | Checker points |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 1,000 | Baseline | 0.71 | 2.9 | 46.5 ms | 20/20 |
-| 1,000 | Entry | 0.13 | 3.3 | 4.4 ms | 20/20 |
-| 10,000 | Baseline | 57.24 | 27.4 | 460.0 ms | 20/20 |
-| 10,000 | Entry | 0.48 | 31.0 | 1.7 ms | 20/20 |
+| 1,000 | Baseline | 0.71 | 2.9 | 47.2 ms | 20/20 |
+| 1,000 | Entry | 0.06 | 3.3 | 3.3 ms | 20/20 |
+| 10,000 | Baseline | 54.57 | 27.4 | 433.5 ms | 20/20 |
+| 10,000 | Entry | 0.96 | 31.0 | 4.4 ms | 20/20 |
+
+Raw output of this run, with the machine line: [`results/bench.md`](results/bench.md). Checker points come from running `check.py` on each program's output inside `bench.py`.
 
 **Not measured:**
-- **Variation between runs:** each figure comes from a single run. On this laptop single runs vary a lot: across the five benchmark runs made today (some before the last code change), Entry at 10,000 measured between 0.48 and 1.85 s, and the baseline between 43.8 and 57.2 s.
+- **Variation between runs:** the table is one run per row. `python bench.py --repeat 5` timed every row 5 more times ([`results/bench.md`](results/bench.md), section "Repeat runs"). Medians: Baseline 0.67 s and Entry 0.11 s at 1,000 people; Baseline 54.29 s (range 30.47 to 55.86) and Entry 0.48 s (range 0.41 to 0.92) at 10,000. Update medians: 413.8 ms against 1.8 ms at 10,000. Run-to-run spread on this laptop is large, but the entry is faster in every run.
 - **Interpreter start-up:** Python starting up (about 0.1 s) is not included.
 
 Which records did you have to read again after a change? What still fails or needs human judgement?
@@ -105,3 +110,34 @@ Which records did you have to read again after a change? What still fails or nee
   - Any group that came out null because of a malformed record.
 - **Assumption:** "lead" means any staff member with role `lead` in the same organisation.
 - **Known limit:** the Gemini check compares the size of each number, not its sign. A reworded "+" or "−" would not be caught, although the template wording is always available.
+
+## Integration & pricing
+
+**How it plugs into WorkElate.** The rules are a library, not a model:
+- `answer.prepare(tables)` builds the indexes once.
+- `answer.add_record(ctx, table, record)` adds each new event in constant time, keeping the first copy of a repeated ID and warning on a conflict.
+- `answer.answer(question, ctx)` returns the five groups on demand.
+- Chief (or any LLM) may only reword that answer. Before any text reaches a person, it is checked by `POST /verify` in `proof_api.py`: every record ID and number in the text must already exist in that question's computed answer, and a viewer with no access grant gets `403` with no task details.
+
+The API is standard library only (`http.server`), listens on `127.0.0.1`, is read-only and caps request bodies at 64 KiB:
+
+```sh
+python proof_api.py data/1000/renewal          # http://127.0.0.1:8765
+curl -s localhost:8765/health
+# {"ok": true, "folder": "data/1000/renewal", "questions": 121}
+curl -s -X POST localhost:8765/verify -H "Content-Type: application/json" \
+     -d '{"question_id": "x29e267e6f08b", "text": "No. The real increase is 10.00% (quote xd45d4a1e193d), not 8.0%."}'
+# {"ok": true, "reason": "every number and record ID matches the computed answer", ...}
+curl -s -X POST localhost:8765/verify -H "Content-Type: application/json" \
+     -d '{"question_id": "x29e267e6f08b", "text": "Booked under xdeadbeef0000."}'
+# {"ok": false, "reason": "record IDs not in the computed answer: xdeadbeef0000", ...}
+curl -s -X POST localhost:8765/verify -d '{"question_id": "x1c2d4486a21a", "text": "hi"}'
+# HTTP 403 {"ok": false, "reason": "viewer has no current access grant"}
+```
+
+These four calls were run against the pilot data; the responses shown are the real ones, shortened after `...`.
+
+**Pricing.**
+- **Answers cost no model fees.** All five groups come from `answer.py` on one CPU core: about 0.4 ms per question at 10,000 people (median 0.48 s for 1,201 questions, including loading). No GPU, network or API key is needed.
+- **The optional Gemini rewording is the only paid part.** Two measured Ask Chief calls (price and followup, question `x29e267e6f08b`) on `gemini-3.8-flash` with `thinking_level=low` used 563 to 638 input tokens and 109 to 135 output tokens, plus up to 1,014 thinking tokens. The cost per question is those token counts times the provider's current rates; we did not record a price.
+- **Turning Gemini off costs nothing in accuracy.** Without a key, or when the API fails or the text fails verification, the app shows the template wording built from the same computed answer, marked with a "Gemini text rejected: <reason>" badge.

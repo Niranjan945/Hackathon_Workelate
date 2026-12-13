@@ -1,0 +1,152 @@
+====================================================================================================
+SIMULATION ONLY - read-only snapshot per question; no message is sent, nothing is signed or booked.
+Task x79d7179279ab, org TW. 7 questions on this task, replayed in time order.
+====================================================================================================
+
+--- 16:12  question x29e267e6f08b  asked by Leena Das (lead, xaa10b75e30fd)
+  Task: "Confirm bus reservation with Kavya" - I promised to get the written reservation request to the supplier desk by the due time. Price is a separate decision.
+  AGREEMENT  Contract xe0bab9171b00, lot PN-N12, riders xf193cf1f065f. Original INR 48,00,000/yr -> current INR 52,80,000/yr.
+             Reservation desk pune.nights@copperleaf.example, cut-off 17:00.
+             trap: x7206c8d39369 "Pune / Copperleaf Coaches / Night shift renewal FINAL latest" -> draft copy, not the signed source named on the task (xe0bab9171b00)
+  PRICE      Quote xd45d4a1e193d (from letter x644f190f879f): INR 58,08,000/yr, +INR 5,28,000 (+10.00%, 1000 bps). Year one INR 59,28,000.
+             trap: x1620943281ba (r8) -> not received from kavya.rao@copperleaf.example
+  APPROVAL   Policy xd08f8b22adbc. Over limit: yes. VP sign-off x89062471f7b3, Finance x31a1fa36f089 -> NOT cleared.
+             Latest VP instruction xec21a9c1ba3a, supplier contact not paused.
+             trap: sign-off x06aa4102b8aa "exception" by Vikram Shah (vp, xcc1235e0f83d) -> not an officer in policy xd08f8b22adbc (VP is Vikram Shah (vp, x39d0d89b2229))
+  FOLLOW-UP  Owner Arjun Mehta (buyer, x3a55a8c76652). Promised by 15:30. State: OVERDUE. Receipt: none.
+             trap: x5b4e22c39057 at 15:49, delivered, "HOLD PN-N12 / Monday night shift" from arjun.mehta.cceb75b3@tamarind.example to desk@copperleaf.example -> sent to desk@copperleaf.example, not the desk
+  NEXT       Action: REQUEST_HOLD. Reminder: keep (ring 15:15, ledger x414554e45b39).
+             closed skipped: no valid HOLD receipt
+             escalate skipped: cut-off 17:00 not reached yet
+             pause_contact skipped: policy VP has not paused supplier contact on this task
+             review_price skipped: price not cleared by both officers
+
+--- 16:12  question x1c2d4486a21a  asked by Kavya Rao (analyst, xae53c8ef8e92)
+  ACCESS DENIED: no current grant for this viewer in the task room. All five groups null; no task details shown.
+
+--- 16:24  question x954aca84c401  asked by Leena Das (lead, xaa10b75e30fd)
+  AGREEMENT  Contract xe0bab9171b00, lot PN-N12, riders xf193cf1f065f. Original INR 48,00,000/yr -> current INR 52,80,000/yr.
+             Reservation desk pune.nights@copperleaf.example, cut-off 17:00.
+             trap: x7206c8d39369 "Pune / Copperleaf Coaches / Night shift renewal FINAL latest" -> draft copy, not the signed source named on the task (xe0bab9171b00)
+  PRICE      Quote xd45d4a1e193d (from letter x644f190f879f): INR 58,08,000/yr, +INR 5,28,000 (+10.00%, 1000 bps). Year one INR 59,28,000.
+             trap: x1620943281ba (r8) -> not received from kavya.rao@copperleaf.example
+  APPROVAL   Policy xd08f8b22adbc. Over limit: yes. VP sign-off x89062471f7b3, Finance x31a1fa36f089 -> NOT cleared.
+             Latest VP instruction xec21a9c1ba3a, supplier contact not paused.
+             trap: sign-off x06aa4102b8aa "exception" by Vikram Shah (vp, xcc1235e0f83d) -> not an officer in policy xd08f8b22adbc (VP is Vikram Shah (vp, x39d0d89b2229))
+  FOLLOW-UP  Owner Nisha Paul (backup, xac8a486478f2) via accepted handoff x130512d1091d. Promised by 15:30. State: OVERDUE. Receipt: none.
+             trap: x5b4e22c39057 at 15:49, delivered, "HOLD PN-N12 / Monday night shift" from arjun.mehta.cceb75b3@tamarind.example to desk@copperleaf.example -> sent to desk@copperleaf.example, not the desk
+  NEXT       Action: REQUEST_HOLD. Reminder: replace (ring 15:15, ledger x414554e45b39).
+             closed skipped: no valid HOLD receipt
+             escalate skipped: cut-off 17:00 not reached yet
+             pause_contact skipped: policy VP has not paused supplier contact on this task
+             review_price skipped: price not cleared by both officers
+  CHANGED since 16:12:
+     * followup.owner: "x3a55a8c76652" -> "xac8a486478f2"
+     * followup.handoff: null -> "x130512d1091d"
+     * next.reminder: "keep" -> "replace"
+     new records: handoffs x130512d1091d
+
+--- 16:36  question x95059ed16e61  asked by Leena Das (lead, xaa10b75e30fd)
+  AGREEMENT  Contract xe0bab9171b00, lot PN-N12, riders xf193cf1f065f. Original INR 48,00,000/yr -> current INR 52,80,000/yr.
+             Reservation desk pune.nights@copperleaf.example, cut-off 17:00.
+             trap: x7206c8d39369 "Pune / Copperleaf Coaches / Night shift renewal FINAL latest" -> draft copy, not the signed source named on the task (xe0bab9171b00)
+  PRICE      Quote x35ec18e5b3f6 (from letter x0ad7447ef945): INR 54,96,000/yr, +INR 2,16,000 (+4.09%, 409 bps). Year one INR 56,16,000.
+             trap: x1620943281ba (r8) -> not received from kavya.rao@copperleaf.example
+  APPROVAL   Policy xd08f8b22adbc. Over limit: no. VP sign-off None, Finance None -> NOT cleared.
+             Latest VP instruction xec21a9c1ba3a, supplier contact not paused.
+             trap: chat x1025a8b11c17 "Pause supplier contact until the audit." -> written by Vikram Shah (vp, xcc1235e0f83d), not the policy VP; chat can never approve a price
+  FOLLOW-UP  Owner Nisha Paul (backup, xac8a486478f2) via accepted handoff x130512d1091d. Promised by 15:30. State: OVERDUE. Receipt: none.
+             trap: x5b4e22c39057 at 15:49, delivered, "HOLD PN-N12 / Monday night shift" from arjun.mehta.cceb75b3@tamarind.example to desk@copperleaf.example -> sent to desk@copperleaf.example, not the desk
+  NEXT       Action: REQUEST_HOLD. Reminder: replace (ring 15:15, ledger x414554e45b39).
+             closed skipped: no valid HOLD receipt
+             escalate skipped: cut-off 17:00 not reached yet
+             pause_contact skipped: policy VP has not paused supplier contact on this task
+             review_price skipped: price not cleared by both officers
+  CHANGED since 16:24:
+     * price.quote: "xd45d4a1e193d" -> "x35ec18e5b3f6"
+     * price.letter: "x644f190f879f" -> "x0ad7447ef945"
+     * price.annual: 5808000 -> 5496000
+     * price.increase: 528000 -> 216000
+     * price.bps: 1000 -> 409
+     * price.year_one: 5928000 -> 5616000
+     * approval.vp: "x89062471f7b3" -> null
+     * approval.finance: "x31a1fa36f089" -> null
+     * approval.over_limit: true -> false
+     new records: documents x35ec18e5b3f6; mail x0ad7447ef945
+
+--- 16:43  question x6f6af0e1c895  asked by Leena Das (lead, xaa10b75e30fd)
+  AGREEMENT  Contract xe0bab9171b00, lot PN-N12, riders xf193cf1f065f. Original INR 48,00,000/yr -> current INR 52,80,000/yr.
+             Reservation desk pune.nights@copperleaf.example, cut-off 17:00.
+             trap: x7206c8d39369 "Pune / Copperleaf Coaches / Night shift renewal FINAL latest" -> draft copy, not the signed source named on the task (xe0bab9171b00)
+  PRICE      Quote x35ec18e5b3f6 (from letter x0ad7447ef945): INR 54,96,000/yr, +INR 2,16,000 (+4.09%, 409 bps). Year one INR 56,16,000.
+             trap: x1620943281ba (r8) -> not received from kavya.rao@copperleaf.example
+  APPROVAL   Policy xd08f8b22adbc. Over limit: no. VP sign-off xeec63472343e, Finance xdbe476a463e2 -> CLEARED.
+             Latest VP instruction xec21a9c1ba3a, supplier contact not paused.
+             trap: chat x1025a8b11c17 "Pause supplier contact until the audit." -> written by Vikram Shah (vp, xcc1235e0f83d), not the policy VP; chat can never approve a price
+  FOLLOW-UP  Owner Nisha Paul (backup, xac8a486478f2) via accepted handoff x130512d1091d. Promised by 15:30. State: OVERDUE. Receipt: none.
+             trap: x5b4e22c39057 at 15:49, delivered, "HOLD PN-N12 / Monday night shift" from arjun.mehta.cceb75b3@tamarind.example to desk@copperleaf.example -> sent to desk@copperleaf.example, not the desk
+  NEXT       Action: REVIEW_PRICE. Reminder: replace (ring 15:15, ledger x414554e45b39).
+             closed skipped: no valid HOLD receipt
+             escalate skipped: cut-off 17:00 not reached yet
+             pause_contact skipped: policy VP has not paused supplier contact on this task
+  CHANGED since 16:36:
+     * approval.vp: null -> "xeec63472343e"
+     * approval.finance: null -> "xdbe476a463e2"
+     * approval.cleared: false -> true
+     * next.action: "request_hold" -> "review_price"
+     new records: signoffs xeec63472343e, xdbe476a463e2
+
+--- 16:48  question x708fb3f590a1  asked by Leena Das (lead, xaa10b75e30fd)
+  AGREEMENT  Contract xe0bab9171b00, lot PN-N12, riders xf193cf1f065f. Original INR 48,00,000/yr -> current INR 52,80,000/yr.
+             Reservation desk pune.nights@copperleaf.example, cut-off 17:00.
+             trap: x7206c8d39369 "Pune / Copperleaf Coaches / Night shift renewal FINAL latest" -> draft copy, not the signed source named on the task (xe0bab9171b00)
+  PRICE      Quote x35ec18e5b3f6 (from letter x0ad7447ef945): INR 54,96,000/yr, +INR 2,16,000 (+4.09%, 409 bps). Year one INR 56,16,000.
+             trap: x1620943281ba (r8) -> not received from kavya.rao@copperleaf.example
+  APPROVAL   Policy xd08f8b22adbc. Over limit: no. VP sign-off xeec63472343e, Finance xdbe476a463e2 -> CLEARED.
+             Latest VP instruction xec21a9c1ba3a, supplier contact not paused.
+             trap: chat x1025a8b11c17 "Pause supplier contact until the audit." -> written by Vikram Shah (vp, xcc1235e0f83d), not the policy VP; chat can never approve a price
+  FOLLOW-UP  Owner Nisha Paul (backup, xac8a486478f2) via accepted handoff x130512d1091d. Promised by 15:30. State: LATE. Receipt: x1621e74b446a.
+             trap: x5b4e22c39057 at 15:49, delivered, "HOLD PN-N12 / Monday night shift" from arjun.mehta.cceb75b3@tamarind.example to desk@copperleaf.example -> sent to desk@copperleaf.example, not the desk
+  NEXT       Action: CLOSED. Reminder: cancel (ring -, ledger x414554e45b39).
+  CHANGED since 16:43:
+     * followup.state: "overdue" -> "late"
+     * followup.receipt: null -> "x1621e74b446a"
+     * next.action: "review_price" -> "closed"
+     * next.reminder: "replace" -> "cancel"
+     * next.ring: "2026-12-14T15:15+05:30" -> null
+     new records: mail x1621e74b446a
+
+--- 17:01  question xf9f40e08dd4f  asked by Leena Das (lead, xaa10b75e30fd)
+  AGREEMENT  Contract xe0bab9171b00, lot PN-N12, riders xf193cf1f065f. Original INR 48,00,000/yr -> current INR 52,80,000/yr.
+             Reservation desk pune.nights@copperleaf.example, cut-off 17:00.
+             trap: x7206c8d39369 "Pune / Copperleaf Coaches / Night shift renewal FINAL latest" -> draft copy, not the signed source named on the task (xe0bab9171b00)
+  PRICE      Quote x35ec18e5b3f6 (from letter x0ad7447ef945): INR 54,96,000/yr, +INR 2,16,000 (+4.09%, 409 bps). Year one INR 56,16,000.
+             trap: x1620943281ba (r8) -> not received from kavya.rao@copperleaf.example
+  APPROVAL   Policy xd08f8b22adbc. Over limit: no. VP sign-off xeec63472343e, Finance xdbe476a463e2 -> CLEARED.
+             Latest VP instruction xec21a9c1ba3a, supplier contact not paused.
+             trap: chat x1025a8b11c17 "Pause supplier contact until the audit." -> written by Vikram Shah (vp, xcc1235e0f83d), not the policy VP; chat can never approve a price
+  FOLLOW-UP  Owner Nisha Paul (backup, xac8a486478f2) via accepted handoff x130512d1091d. Promised by 15:30. State: LATE. Receipt: x1621e74b446a.
+             trap: x5b4e22c39057 at 15:49, delivered, "HOLD PN-N12 / Monday night shift" from arjun.mehta.cceb75b3@tamarind.example to desk@copperleaf.example -> sent to desk@copperleaf.example, not the desk
+  NEXT       Action: CLOSED. Reminder: cancel (ring -, ledger x414554e45b39).
+  CHANGED since 16:48:
+     * nothing in the answer changed
+
+====================================================================================================
+REPLAY x29e267e6f08b twice (duplicate request)
+  run 1 next: {"action": "request_hold", "reminder": "keep", "ring": "2026-12-14T15:15+05:30", "ledger": "x414554e45b39"}
+  run 2 next: {"action": "request_hold", "reminder": "keep", "ring": "2026-12-14T15:15+05:30", "ledger": "x414554e45b39"}
+  identical: True
+  simulated visible reminders for this task after both replays: 1 [{'id': 'x414554e45b39', 'owner': 'x3a55a8c76652', 'ring': '2026-12-14T15:15+05:30'}]
+
+====================================================================================================
+INTERNAL REMINDER (simulated, not delivered):
+  Reminder for Arjun Mehta (buyer, x3a55a8c76652) (ring 15:15, overdue - surfaced now): send the capacity-only HOLD for PN-N12 to pune.nights@copperleaf.example before 17:00 - 48 min left. Promise was 15:30. Internal only: quote xd45d4a1e193d is +10.00% and approval is NOT cleared.
+
+SUPPLIER DRAFT (simulated, NOT sent - a human must review and send):
+  From: arjun.mehta.cceb75b3@tamarind.example
+  To: pune.nights@copperleaf.example
+  Subject: HOLD PN-N12
+  | HOLD PN-N12 / Monday night shift
+  | Please keep the 12 buses available until 2026-12-15 17:00 under the reservation option in our signed agreement.
+  | This request reserves capacity only. It does not accept any price or quotation.
+  privacy check (no internal prices, limits, approvals): PASS
