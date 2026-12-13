@@ -119,11 +119,41 @@ def view(q, tables, questions, ctx):
     for c in cards:
         c['trap'] = traps[c['group']]
 
+    story = price_story(task, prc, agr, ctx)
+    if story:
+        display.update({'supplier_claim': story['claim'], 'fleet_only_increase': story['fleet_only'],
+                        'dispatch_left_out': D.rupees(story['dispatch']) if story['dispatch'] else None})
+
     reminder, draft = D.drafts(res, task, ctx, now, name, docs[(task['org'], task['source'])]['text']) if agr and nxt else (None, None)
     draft_ok, draft_hits = D.privacy_ok(draft, res, ctx, task) if draft else (True, [])
     return {'denied': False, 'question': q, 'task': task, 'answer': res, 'display': display, 'cards': cards,
+            'price_story': story,
             'traps': traps, 'reminder': reminder, 'draft': draft, 'draft_ok': draft_ok, 'draft_hits': draft_hits,
             'timeline': timeline(q, questions, ctx)}
+
+
+def pct_text(value):
+    """Format a percentage without needless zeros: 10.00 -> '10%', 8.05 -> '8.05%'."""
+    return ('%.2f' % value).rstrip('0').rstrip('.') + '%'
+
+
+def price_story(task, prc, agr, ctx):
+    """Compare the supplier's claimed increase (from the chosen letter) with the verified one, all from records."""
+    if not prc or not agr:
+        return None
+    org, room = task['org'], task['room']
+    quote = ctx['docs'][(org, prc['quote'])]
+    letter = next((m for m in ctx['mail'].get((org, room), []) if m['id'] == prc['letter']), None)
+    m = re.search(r'increase is (-?\d+(?:\.\d+)?)%', letter['body']) if letter else None
+    fleet = A.annual(quote['text'], 'Fleet')
+    dispatch = A.annual(quote['text'], 'Dispatch')
+    current = agr['current']
+    fleet_only = Decimal(10000 * (fleet - current)) / current / 100
+    claim = Decimal(m.group(1)) if m else None
+    return {'claim': (m.group(1) + '%') if m else None, 'claim_value': claim,
+            'claim_matches_fleet_only': claim is not None and abs(claim - fleet_only) < Decimal('0.05'),
+            'fleet_only': pct_text(fleet_only), 'dispatch': dispatch,
+            'real': pct_text(Decimal(prc['bps']) / 100), 'today': current, 'annual': prc['annual']}
 
 
 def timeline(q, questions, ctx):
@@ -248,6 +278,65 @@ def verify(text, fact_sheet, draft, draft_ok):
     if draft and not draft_ok:
         return False, 'supplier draft would leak internal figures'
     return True, 'every number and record ID matches the computed answer'
+
+
+CHAT_PROMPT = """You are Chief, WorkElate's assistant, answering Leena (a procurement lead) in at most 80 words.
+Answer ONLY from the FACTS JSON. If FACTS do not answer the question, say you can only speak to this renewal's
+records. Same STRICT RULES: copy every amount, percentage, time and record ID exactly as written in FACTS; do not
+calculate, round, convert or invent numbers, dates or IDs; 24-hour HH:MM times; no JSON field names, no "null".
+Never claim anything was sent or booked by you; drafts are only drafts.
+
+FACTS:
+%s
+
+LEENA ASKS: %s
+"""
+
+
+def chief_fallback(question, v):
+    """A rule-based answer from the computed view, used when Gemini is unavailable or its text is rejected."""
+    a, d = v['answer'], v['display']
+    text = question.lower()
+    fup, prc, apv, nxt = a['followup'], a['price'], a['approval'], a['next']
+    if any(w in text for w in ('price', '%', 'cost', 'increase', 'pay', 'expensive')) and prc:
+        line = 'The verified increase is %s (%s a year).' % (d['increase_percent'], d['increase'])
+        if d.get('supplier_claim') and d.get('dispatch_left_out'):
+            line += ' The supplier quoted %s, which counts Fleet only and leaves out mandatory Dispatch (%s a year).' % (
+                d['supplier_claim'], d['dispatch_left_out'])
+        return line + ' Approval: %s.' % ('cleared' if apv['cleared'] else 'not cleared')
+    if any(w in text for w in ('do', 'next', 'now', 'should')) and nxt:
+        return 'Next step: %s. %s' % (nxt['action'].replace('_', ' '), 'A HOLD draft is ready for your review; it is not sent.'
+                                        if v.get('draft') else '')
+    if fup and fup['receipt']:
+        return 'Yes. HOLD %s reached the bus desk, so the buses are held. Price is a separate decision.' % fup['receipt']
+    if fup:
+        return 'Not yet. No valid HOLD has reached %s. The cut-off is %s.' % (a['agreement']['desk'], d['cutoff_time'])
+    return template_text(v)
+
+
+def ask_chief(question, v, env=None):
+    """Answer a chat question: Gemini on the fact sheet if its text verifies, else the rule-based answer + badge."""
+    fallback = chief_fallback(question, v)
+    env = env if env is not None else load_env()
+    key, model = env.get('GEMINI_API_KEY') or os.environ.get('GEMINI_API_KEY'), env.get('GEMINI_MODEL') or os.environ.get('GEMINI_MODEL')
+    if not key or not model:
+        return fallback, 'template', 'Gemini text rejected: GEMINI_API_KEY or GEMINI_MODEL missing in .env'
+    sheet = facts(v)
+    try:
+        from google import genai
+        from google.genai import types
+        client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=60000))
+        reply = client.models.generate_content(
+            model=model, contents=CHAT_PROMPT % (json.dumps(sheet, ensure_ascii=False, indent=1), question[:500]),
+            config=types.GenerateContentConfig(temperature=0.2, thinking_config=types.ThinkingConfig(thinking_level='low')))
+        text = (reply.text or '').strip()
+    except Exception as err:
+        return fallback, 'template', 'Gemini text rejected: API error (%s)' % type(err).__name__
+    # the question itself may contain numbers the facts do not; only Gemini's text is checked against the facts
+    ok, reason = verify(text, sheet, v['draft'], v['draft_ok'])
+    if not ok:
+        return fallback, 'template', 'Gemini text rejected: ' + reason
+    return text, 'gemini:' + model, None
 
 
 def explain(v, use_gemini=True, env=None):
