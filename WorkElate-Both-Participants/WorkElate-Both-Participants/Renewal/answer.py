@@ -59,7 +59,8 @@ def prepare(tables):
     ctx = {'tasks': {(t['org'], t['id']): t for t in tables['tasks']},
            'docs': {(d['org'], d['id']): d for d in tables['documents']},
            'access': {}, 'children': {}, 'mail': {}}
-    for name in ('mail', 'policy', 'signoffs', 'chat'):
+    ctx['staff_by_email'] = {(s['org'], s['email']): s for s in tables['staff']}
+    for name in ('mail', 'policy', 'signoffs', 'chat', 'handoffs'):
         ctx[name] = {}
         for r in tables[name]:
             ctx[name].setdefault((r['org'], r['room']), []).append(r)
@@ -214,15 +215,72 @@ def approval(task, prc, ctx, now):
             'cleared': vp_ok and fin_ok}
 
 
+def owner_at(task, ctx, when):
+    """Return (owner staff ID, accepted handoff ID or None) for the task as of a moment; proposals change nothing."""
+    rows = [h for h in ctx['handoffs'].get((task['org'], task['room']), [])
+            if h['task'] == task['id'] and h['status'] == 'accepted']
+    h = latest(rows, when)
+    return (h['to'], h['id']) if h else (task['owner'], None)
+
+
+def hold_reject(m, task, agr, ctx, now):
+    """Return why a mail is not a valid reservation receipt, or None if it qualifies."""
+    if m['delivery'] != 'delivered':
+        return 'delivery ' + m['delivery']
+    if m['to'] != agr['desk']:
+        return 'sent to %s, not the desk' % m['to']
+    sent = ts(m['at'])
+    if sent > now:
+        return 'sent after question time'
+    if sent < ts(task['at']):
+        return 'sent before task creation'
+    if sent >= ts(agr['cutoff']):
+        return 'sent at/after cut-off'
+    if not m['body'].startswith('HOLD %s / ' % agr['lot']):
+        return 'body does not start with "HOLD %s / "' % agr['lot']
+    staff = ctx['staff_by_email'].get((task['org'], m['sender']))
+    if not staff:
+        return 'sender not in staff'
+    if staff['id'] != owner_at(task, ctx, sent)[0] and staff.get('role') != 'lead':
+        return 'sender %s is neither the owner then nor a lead' % staff['id']
+    return None
+
+
+def followup(task, agr, ctx, now, explain=None):
+    """Report the current owner, accepted handoff, due time, reservation state and first valid HOLD receipt."""
+    owner, handoff = owner_at(task, ctx, now)
+    due = ts(task['due'])
+    receipt = None
+    if agr:
+        mails = sorted(ctx['mail'].get((task['org'], task['room']), []), key=lambda m: ts(m['at']))
+        for m in mails:
+            why = hold_reject(m, task, agr, ctx, now)
+            if explain is not None and ('HOLD' in m['body'] or m['to'] == agr['desk']):
+                explain.append((m['id'], m['at'], m['delivery'], m['sender'], m['to'], m['body'].split('\n')[0], why))
+            if not why and receipt is None:
+                receipt = m
+    if receipt:
+        state = 'kept' if ts(receipt['at']) <= due else 'late'
+    elif now < due:
+        state = 'open'
+    elif agr and now >= ts(agr['cutoff']):
+        state = 'expired'
+    else:
+        state = 'overdue'
+    return {'owner': owner, 'handoff': handoff, 'due': ist(due), 'state': state,
+            'receipt': receipt['id'] if receipt else None}
+
+
 def answer(q, ctx):
-    """Apply the access gate, then return the agreement, price and approval groups (others not implemented yet)."""
+    """Apply the access gate, then return the agreement, price, approval and followup groups (next not implemented yet)."""
     now = ts(q['at'])
     task = ctx['tasks'].get((q['org'], q['task']))
     if not task or not can_view(q, task, ctx, now):
         return {g: None for g in GROUPS}
     agr = agreement(task, ctx, now)
     prc = price(task, agr, ctx, now)
-    return {'agreement': agr, 'price': prc, 'approval': approval(task, prc, ctx, now)}
+    return {'agreement': agr, 'price': prc, 'approval': approval(task, prc, ctx, now),
+            'followup': followup(task, agr, ctx, now)}
 
 
 def main():
