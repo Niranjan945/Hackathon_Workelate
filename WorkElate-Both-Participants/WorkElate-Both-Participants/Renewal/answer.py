@@ -1,10 +1,11 @@
-"""Renewal assistant: access gate + agreement group (stdlib only).
+"""Renewal assistant: access gate + five decision groups (stdlib only, no network, no model).
 
 Usage: python answer.py data/1000/renewal > pilot.jsonl
 """
 import argparse
 import json
 import re
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -14,12 +15,43 @@ IST = timezone(timedelta(hours=5, minutes=30))
 PERIOD_FACTOR = {'month': 12, 'year': 1}  # 'once' lines are ignored
 
 
+def warn(message):
+    """Write one diagnostic line to stderr so it never mixes with the JSON Lines output."""
+    print('warning: ' + message, file=sys.stderr)
+
+
 def read(folder, name):
-    """Yield each JSON record from one .jsonl table file."""
-    with (folder / (name + ".jsonl")).open(encoding="utf-8") as records:
-        for line in records:
-            if line.strip():
-                yield json.loads(line)
+    """Yield each JSON object from one .jsonl table file, skipping unparseable lines with a stderr warning."""
+    with (Path(folder) / (name + ".jsonl")).open(encoding="utf-8") as records:
+        for number, line in enumerate(records, 1):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError as err:
+                warn('%s.jsonl line %d skipped: %s' % (name, number, err))
+                continue
+            if isinstance(record, dict):
+                yield record
+            else:
+                warn('%s.jsonl line %d skipped: not a JSON object' % (name, number))
+
+
+def dedupe(records):
+    """Keep one record per id (the first seen), so a replayed duplicate event line changes nothing."""
+    seen, out = set(), []
+    for r in records:
+        key = r.get('id', json.dumps(r, sort_keys=True))
+        if key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out
+
+
+def load(folder):
+    """Read every table and the questions from a folder, deduplicated by record id."""
+    tables = {name: dedupe(read(folder, name)) for name in TABLES}
+    return tables, dedupe(read(folder, 'questions'))
 
 
 def ts(text):
@@ -54,22 +86,39 @@ def annual(text, label):
                if name.lower() == label.lower() and period in PERIOD_FACTOR)
 
 
+ROOM_TABLES = ('mail', 'policy', 'signoffs', 'chat', 'handoffs', 'reminders')
+
+
 def prepare(tables):
     """Index the tables by id and by (org, room) so each question can look things up quickly."""
-    ctx = {'tasks': {(t['org'], t['id']): t for t in tables['tasks']},
-           'docs': {(d['org'], d['id']): d for d in tables['documents']},
-           'access': {}, 'children': {}, 'mail': {}}
-    ctx['staff_by_email'] = {(s['org'], s['email']): s for s in tables['staff']}
-    for name in ('mail', 'policy', 'signoffs', 'chat', 'handoffs', 'reminders'):
+    ctx = {'tasks': {}, 'docs': {}, 'access': {}, 'children': {}, 'staff_by_email': {}, 'seen': set()}
+    for name in ROOM_TABLES:
         ctx[name] = {}
+    for name in TABLES:
         for r in tables[name]:
-            ctx[name].setdefault((r['org'], r['room']), []).append(r)
-    for a in tables['access']:
-        ctx['access'].setdefault((a['org'], a['room'], a['viewer']), []).append(a)
-    for d in tables['documents']:
-        if d.get('parent'):
-            ctx['children'].setdefault((d['org'], d['room'], d['parent']), []).append(d)
+            add_record(ctx, name, r)
     return ctx
+
+
+def add_record(ctx, name, r):
+    """Insert one record into the indexes (used at load and for live updates); a repeated id is ignored."""
+    key = (name, r.get('id'))
+    if r.get('id') is not None and key in ctx['seen']:
+        return False
+    ctx['seen'].add(key)
+    if name == 'tasks':
+        ctx['tasks'][(r['org'], r['id'])] = r
+    elif name == 'documents':
+        ctx['docs'][(r['org'], r['id'])] = r
+        if r.get('parent'):
+            ctx['children'].setdefault((r['org'], r['room'], r['parent']), []).append(r)
+    elif name == 'staff':
+        ctx['staff_by_email'][(r['org'], r['email'])] = r
+    elif name == 'access':
+        ctx['access'].setdefault((r['org'], r['room'], r['viewer']), []).append(r)
+    elif name in ROOM_TABLES:
+        ctx[name].setdefault((r['org'], r['room']), []).append(r)
+    return True
 
 
 def can_view(q, task, ctx, now):
@@ -300,18 +349,41 @@ def next_step(task, agr, apv, fup, ctx, now):
     return {'action': action, 'reminder': reminder, 'ring': ring, 'ledger': row['id'] if row else None}
 
 
+def guarded(label, qid, fn, *args):
+    """Run one group's function; on a bad record log to stderr and return null for that group only."""
+    try:
+        return fn(*args)
+    except Exception as err:  # a malformed record must not take down the whole run
+        warn('question %s group %s set to null: %s: %s' % (qid, label, type(err).__name__, err))
+        return None
+
+
 def answer(q, ctx):
     """Apply the access gate, then return all five groups as a pure function of the inputs."""
-    now = ts(q['at'])
-    task = ctx['tasks'].get((q['org'], q['task']))
-    if not task or not can_view(q, task, ctx, now):
-        return {g: None for g in GROUPS}
-    agr = agreement(task, ctx, now)
-    prc = price(task, agr, ctx, now)
-    apv = approval(task, prc, ctx, now)
-    fup = followup(task, agr, ctx, now)
-    return {'agreement': agr, 'price': prc, 'approval': apv, 'followup': fup,
-            'next': next_step(task, agr, apv, fup, ctx, now)}
+    blank = {g: None for g in GROUPS}
+    try:
+        now = ts(q['at'])
+        task = ctx['tasks'].get((q['org'], q['task']))
+        if not task or not can_view(q, task, ctx, now):
+            return blank
+    except Exception as err:  # if access cannot be established, reveal nothing
+        warn('question %s gate failed, all groups null: %s: %s' % (q.get('id'), type(err).__name__, err))
+        return blank
+    qid = q.get('id')
+    agr = guarded('agreement', qid, agreement, task, ctx, now)
+    prc = guarded('price', qid, price, task, agr, ctx, now)
+    apv = guarded('approval', qid, approval, task, prc, ctx, now)
+    fup = guarded('followup', qid, followup, task, agr, ctx, now)
+    nxt = guarded('next', qid, next_step, task, agr, apv, fup, ctx, now)
+    return {'agreement': agr, 'price': prc, 'approval': apv, 'followup': fup, 'next': nxt}
+
+
+def run(folder, out):
+    """Load one data folder and write one JSON line per question to the open text stream `out`."""
+    tables, questions = load(folder)
+    ctx = prepare(tables)
+    for q in questions:
+        out.write(json.dumps(dict(answer(q, ctx), q=q.get('id')), allow_nan=False) + '\n')
 
 
 def main():
@@ -319,9 +391,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("folder", type=Path, help="Directory containing questions.jsonl")
     args = cli.parse_args()
-    ctx = prepare({name: list(read(args.folder, name)) for name in TABLES})
-    for q in read(args.folder, "questions"):
-        print(json.dumps(dict(answer(q, ctx), q=q['id']), allow_nan=False))
+    run(args.folder, sys.stdout)
 
 
 if __name__ == "__main__":
