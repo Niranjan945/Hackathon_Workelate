@@ -1,0 +1,4 @@
+# Only for the optional web view (app.py) and Gemini rewording (narrate.py, judge_review.py).
+# answer.py, baseline.py, tests.py, bench.py, demo.py, proof_api.py and chief_demo.py use the standard library only.
+streamlit==1.68.0
+google-genai==3.9.0
