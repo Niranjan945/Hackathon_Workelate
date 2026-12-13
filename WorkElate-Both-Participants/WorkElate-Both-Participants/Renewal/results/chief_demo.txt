@@ -1,0 +1,16 @@
+SIMULATION ONLY: Chief checks its drafts with the read-only proof API; nothing is sent or booked.
+proof API up at http://127.0.0.1:8766 after 578 ms: 121 questions loaded from data/1000/renewal
+Question x29e267e6f08b, 16:12, Leena Das asks: are the buses secured, and what should we do now?
+
+Draft 1 (wrong): "Done. Kavya sent the HOLD (x4c1a9cfbfebc). Price rise 8%."
+  BLOCKED  (11.7 ms, HTTP 200)
+    - says "Done", but no valid HOLD has reached pune.nights@copperleaf.example (follow-up state: overdue)
+    - price rise 8% does not match the verified increase of 10.00% (quote xd45d4a1e193d)
+    - cites x4c1a9cfbfebc, a record in this room that the computed answer rejected as evidence
+    - record IDs not in the computed answer: x4c1a9cfbfebc
+
+Draft 2 (from answer.py): "Not done yet: no valid HOLD has reached pune.nights@copperleaf.example, and the follow-up owned by x3a55a8c76652 is overdue. The verified price rise is 10.00% (quote xd45d4a1e193d, INR 58,08,000 a year), and it is not cleared. Next step: request hold."
+  ALLOWED  (25.3 ms)  every number and record ID matches the computed answer
+
+Chief says "Done" only after a draft is ALLOWED. Here it shows Draft 2 and still sends nothing.
+proof API stopped.

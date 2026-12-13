@@ -1,7 +1,9 @@
 """Read-only proof API for the renewal answers (standard library only).
 
 Any assistant text (from an LLM or a person) can be checked against the computed answer before it is shown:
-every record ID and number in the text must already exist in that question's computed facts.
+every record ID and number in the text must already exist in that question's computed facts, and the text may not
+claim the HOLD is done when no valid receipt exists, state a price rise other than the verified one, or cite a
+record from the task's room that the computed answer rejected.
 
     python proof_api.py data/1000/renewal            # listens on 127.0.0.1:8765
     curl -s localhost:8765/health
@@ -11,19 +13,55 @@ every record ID and number in the text must already exist in that question's com
 Endpoints:
   GET  /health   -> {"ok": true, "folder": ..., "questions": n}
   POST /verify   body {"question_id": str, "text": str}
-                 -> 200 {"ok": bool, "reason": str, "answer": {five groups}}
+                 -> 200 {"ok": bool, "reason": str, "reasons": [str], "answer": {five groups}}
                  -> 403 when the question's viewer has no current access grant (nothing about the task is returned)
                  -> 400 / 404 / 413 on bad input
 Nothing is written: no records, no messages, no reminders. No model or network is used.
 """
 import json
+import re
 import sys
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import answer as A
 import narrate as N
 
 MAX_BODY = 64 * 1024
+DONE_RE = re.compile(r"\b(done|booked|held|reserved|secured|sent the hold|hold (?:was|has been|is) sent)\b", re.I)
+NEGATION_RE = re.compile(r"\b(not|no|never|isn't|hasn't|wasn't|nothing)\b[\w\s']{0,20}$", re.I)
+PERCENT_RE = re.compile(r'(\d+(?:\.\d+)?)\s*%')
+ROOM_TABLES = ('mail', 'signoffs', 'chat', 'handoffs', 'reminders', 'policy')
+
+
+def room_ids(ctx, org, room):
+    """Every record ID stored for this task's room in this organisation."""
+    return {r.get('id') for name in ROOM_TABLES for r in ctx[name].get((org, room), [])}
+
+
+def claim_checks(text, v, ctx):
+    """Reasons the text contradicts the computed answer: a false 'done', a wrong price rise, a rejected record cited."""
+    a, task, reasons = v['answer'], v['task'], []
+    if not (a['followup'] or {}).get('receipt'):
+        for m in DONE_RE.finditer(text):
+            if not NEGATION_RE.search(text[:m.start()]):
+                reasons.append('says "%s", but no valid HOLD has reached %s (follow-up state: %s)' % (
+                    m.group(0), a['agreement']['desk'], a['followup']['state']))
+                break
+    if a['price']:
+        real = Decimal(a['price']['bps']) / 100
+        for sentence in re.split(r'(?<=[.!?])\s+', text):
+            if re.search(r'rise|increase|price|more', sentence, re.I) and not re.search(r'claim|said|not the', sentence, re.I):
+                for m in PERCENT_RE.finditer(sentence):
+                    if Decimal(m.group(1)) != real and not re.search(r'\bnot (?:the )?$', sentence[:m.start()], re.I):
+                        reasons.append('price rise %s%% does not match the verified increase of %.2f%% (quote %s)' % (
+                            m.group(1), real, a['price']['quote']))
+    accepted = set(N.ID_RE.findall(json.dumps(a)))
+    in_room = room_ids(ctx, task['org'], task['room'])
+    for rid in sorted(set(N.ID_RE.findall(text))):
+        if rid in in_room and rid not in accepted:
+            reasons.append('cites %s, a record in this room that the computed answer rejected as evidence' % rid)
+    return reasons
 
 
 def make_handler(folder, tables, questions, ctx):
@@ -71,8 +109,13 @@ def make_handler(folder, tables, questions, ctx):
             v = N.view(q, tables, questions, ctx)
             if v['denied']:
                 return self.reply(403, {'ok': False, 'reason': 'viewer has no current access grant'})
+            reasons = claim_checks(text, v, ctx)
             ok, reason = N.verify(text, N.facts(v), None, True)
-            self.reply(200, {'ok': ok, 'reason': reason, 'question_id': qid,
+            if not ok:
+                reasons.append(reason)
+            ok = not reasons
+            reason = reason if ok else '; '.join(reasons)
+            self.reply(200, {'ok': ok, 'reason': reason, 'reasons': reasons, 'question_id': qid,
                              'answer': {g: v['answer'][g] for g in A.GROUPS}})
 
         def log_message(self, fmt, *args):

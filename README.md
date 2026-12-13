@@ -28,6 +28,7 @@ python answer.py data/10000/renewal > rollout.jsonl && python check.py renewal 1
 | Robustness tests | 6/6 pass (duplicates, conflicts, corrupt lines, bad timestamps, replay) | `results/tests.txt` |
 | Performance vs baseline | 10,000 people, median of 5: 0.48 s vs 54.29 s; update 1.8 ms vs 413.8 ms; 20/20 both | `results/bench.md` |
 | One decision, clock advanced | x29e267e6f08b at 16:12 → 17:01 | `results/demo_x29e267e6f08b.txt` |
+| Chief checks drafts before "Done" | wrong draft BLOCKED (3 reasons), computed draft ALLOWED | `results/chief_demo.txt` |
 
 ## File map (`Renewal/`)
 
@@ -42,7 +43,8 @@ python answer.py data/10000/renewal > rollout.jsonl && python check.py renewal 1
 | `demo.py` | Terminal walkthrough of one decision as the clock advances. Simulated actions only. |
 | `narrate.py` | Plain-English wording, Gemini rewording, and the number and ID verifier. |
 | `app.py` | Streamlit page "WorkElate · Hub": time picker, five cards, Ask Chief chat, HOLD draft (simulated). |
-| `proof_api.py` | Read-only HTTP API: `GET /health`, `POST /verify` checks any assistant text against the computed answer. |
+| `proof_api.py` | Read-only HTTP API: `GET /health`, and `POST /verify`, which checks any assistant text against the computed answer (IDs, numbers, false "done", wrong price rise, rejected records). |
+| `chief_demo.py` | Simulated Chief: starts `proof_api.py`, posts a wrong and a correct draft to `/verify`, prints BLOCKED or ALLOWED with reasons and latency. |
 | `judge_review.py` | Mock judge: asks Gemini to score README + SUBMISSION against the official rubric. |
 | `results/` | Saved output of the checker, tests, benchmark and demo. |
 | `check.py`, `starter.py`, `GUIDE.md`, `README.md`, `STORY.md`, `PUNE-CASE.md`, `data/` | Organiser files, unchanged. |

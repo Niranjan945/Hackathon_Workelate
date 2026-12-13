@@ -130,12 +130,17 @@ curl -s -X POST localhost:8765/verify -H "Content-Type: application/json" \
 # {"ok": true, "reason": "every number and record ID matches the computed answer", ...}
 curl -s -X POST localhost:8765/verify -H "Content-Type: application/json" \
      -d '{"question_id": "x29e267e6f08b", "text": "Booked under xdeadbeef0000."}'
-# {"ok": false, "reason": "record IDs not in the computed answer: xdeadbeef0000", ...}
+# {"ok": false, "reason": "says \"Booked\", but no valid HOLD has reached pune.nights@copperleaf.example (follow-up state: overdue); record IDs not in the computed answer: xdeadbeef0000", ...}
 curl -s -X POST localhost:8765/verify -d '{"question_id": "x1c2d4486a21a", "text": "hi"}'
 # HTTP 403 {"ok": false, "reason": "viewer has no current access grant"}
 ```
 
 These four calls were run against the pilot data; the responses shown are the real ones, shortened after `...`.
+
+**Chief checks before saying "Done"** (`python chief_demo.py`, output in [`results/chief_demo.txt`](results/chief_demo.txt)):
+- The demo starts the proof API, waits for `/health`, and posts two drafts for `x29e267e6f08b` at 16:12. It sends nothing and stops the API at the end.
+- Wrong draft *"Done. Kavya sent the HOLD (x4c1a9cfbfebc). Price rise 8%."* is **BLOCKED** in about 40 ms, for three reasons: no valid HOLD has reached the desk (state overdue), 8% is not the verified 10.00% (quote `xd45d4a1e193d`), and `x4c1a9cfbfebc` is a room record the answer rejected.
+- The draft built only from `answer.py`'s computed answer is **ALLOWED** in about 35 ms. `/verify` also blocks any "done", "booked" or "held" claim while no receipt exists, and any price rise other than the verified one.
 
 **Pricing.**
 - **Answers cost no model fees.** All five groups come from `answer.py` on one CPU core: about 0.4 ms per question at 10,000 people (median 0.48 s for 1,201 questions, including loading). No GPU, network or API key is needed.
