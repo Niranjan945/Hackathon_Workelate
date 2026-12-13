@@ -1,0 +1,206 @@
+"""Renewal assistant: access gate + agreement group (stdlib only).
+
+Usage: python answer.py data/1000/renewal > pilot.jsonl
+"""
+import argparse
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+TABLES = ['access', 'chat', 'documents', 'handoffs', 'mail', 'policy', 'reminders', 'signoffs', 'staff', 'tasks']
+GROUPS = ['agreement', 'price', 'approval', 'followup', 'next']
+IST = timezone(timedelta(hours=5, minutes=30))
+PERIOD_FACTOR = {'month': 12, 'year': 1}  # 'once' lines are ignored
+
+
+def read(folder, name):
+    """Yield each JSON record from one .jsonl table file."""
+    with (folder / (name + ".jsonl")).open(encoding="utf-8") as records:
+        for line in records:
+            if line.strip():
+                yield json.loads(line)
+
+
+def ts(text):
+    """Turn an ISO timestamp with its offset into an aware datetime for safe comparison."""
+    return datetime.fromisoformat(text)
+
+
+def ist(dt):
+    """Format an aware datetime as India time to the minute, e.g. 2026-12-14T17:00+05:30."""
+    return dt.astimezone(IST).strftime('%Y-%m-%dT%H:%M+05:30')
+
+
+def inr(text):
+    """Convert an Indian-grouped amount such as '4,00,000' into an int."""
+    return int(text.replace(',', '').strip())
+
+
+def lines(text):
+    """Parse 'Label | INR amount | period' lines of a document into (label, amount, period) tuples."""
+    out = []
+    for row in text.split('\n'):
+        parts = [p.strip() for p in row.split('|')]
+        if len(parts) == 3 and parts[1].startswith('INR'):
+            out.append((parts[0], inr(parts[1][3:]), parts[2].lower()))
+    return out
+
+
+def annual(text, label):
+    """Sum the yearly value of every recurring line with this label (month x12, year x1, once ignored)."""
+    return sum(amount * PERIOD_FACTOR[period]
+               for name, amount, period in lines(text)
+               if name.lower() == label.lower() and period in PERIOD_FACTOR)
+
+
+def prepare(tables):
+    """Index the tables by id and by (org, room) so each question can look things up quickly."""
+    ctx = {'tasks': {(t['org'], t['id']): t for t in tables['tasks']},
+           'docs': {(d['org'], d['id']): d for d in tables['documents']},
+           'access': {}, 'children': {}, 'mail': {}}
+    for m in tables['mail']:
+        ctx['mail'].setdefault((m['org'], m['room']), []).append(m)
+    for a in tables['access']:
+        ctx['access'].setdefault((a['org'], a['room'], a['viewer']), []).append(a)
+    for d in tables['documents']:
+        if d.get('parent'):
+            ctx['children'].setdefault((d['org'], d['room'], d['parent']), []).append(d)
+    return ctx
+
+
+def can_view(q, task, ctx, now):
+    """Return True only if the viewer's latest access row for the task's room (at <= now) is a grant."""
+    rows = [a for a in ctx['access'].get((q['org'], task['room'], q['viewer']), []) if ts(a['at']) <= now]
+    if not rows:
+        return False
+    # Latest row wins; on an exact tie a revoke wins because revocations take effect at their instant.
+    latest = max(rows, key=lambda a: (ts(a['at']), a['state'] == 'revoke'))
+    return latest['state'] == 'grant'
+
+
+def agreement(task, ctx, now):
+    """Build the agreement group: source contract, current riders, lot, desk, cut-off, original and current annual charge."""
+    org, room = task['org'], task['room']
+    src = ctx['docs'].get((org, task['source']))
+    if not src or src['room'] != room or ts(src['at']) > now:
+        return None
+    text = src['text']
+    lot = re.search(r'Schedule\s+(\S+?)\.?\s', text)
+    desk = re.search(r'Write to\s+(\S+)\s+before\s+(\S+?)\s+to keep', text)
+
+    # For each rider series keep the latest signed copy that is both recorded and in effect by now.
+    best = {}
+    for d in ctx['children'].get((org, room, src['id']), []):
+        if d['kind'] != 'amendment' or d['status'] != 'signed':
+            continue
+        if ts(d['at']) > now or ts(d['effective']) > now:
+            continue
+        key = d.get('series')
+        if key not in best or ts(d['at']) > ts(best[key]['at']):
+            best[key] = d
+    riders = sorted(best.values(), key=lambda d: d['id'])
+
+    original = annual(text, 'Fleet')
+    current = original
+    for r in riders:
+        current += annual(r['text'], 'Standby vehicles') - annual(r['text'], 'Service credit')
+    return {'source': src['id'],
+            'riders': [r['id'] for r in riders],
+            'lot': lot.group(1) if lot else None,
+            'desk': desk.group(1) if desk else None,
+            'cutoff': ist(ts(desk.group(2))) if desk else None,
+            'original': original,
+            'current': current}
+
+
+def supplier(task, ctx):
+    """Read the only allowed supplier sender address from 'Only offers from X count.' in the source contract."""
+    src = ctx['docs'].get((task['org'], task['source']))
+    m = re.search(r'Only offers from\s+(\S+)\s+count', src['text']) if src else None
+    return m.group(1) if m else None
+
+
+def round_half_away(num, den):
+    """Divide two integers and round to the nearest integer, halves away from zero, using exact integer math."""
+    sign = -1 if (num < 0) != (den < 0) else 1
+    num, den = abs(num), abs(den)
+    return sign * ((2 * num + den) // (2 * den))
+
+
+def quote_checks(d, agr, now):
+    """Return the reason a document is not a valid quote by itself (ignoring mail), or None if it passes."""
+    if d['kind'] != 'quotation':
+        return 'not a quotation'
+    if d['status'] != 'issued':
+        return 'status ' + d['status']
+    if d.get('lot') != agr['lot']:
+        return 'lot %s != %s' % (d.get('lot'), agr['lot'])
+    if ts(d['at']) > now:
+        return 'recorded after question time'
+    if ts(d['effective']) > now:
+        return 'not yet effective'
+    if d.get('access_ends') and now >= ts(d['access_ends']):
+        return 'access ended'
+    return None
+
+
+def price(task, agr, ctx, now, explain=None):
+    """Pick the highest valid quote revision received from the supplier and compute annual, increase, bps and year-one."""
+    if not agr:
+        return None
+    org, room = task['org'], task['room']
+    sender = supplier(task, ctx)
+    # Mails received from the exact supplier address, by question time, in this org and room, keyed by attached file id.
+    letters = {}
+    for m in ctx['mail'].get((org, room), []):
+        if m['delivery'] == 'received' and m['sender'] == sender and ts(m['at']) <= now:
+            for f in m.get('files') or []:
+                letters.setdefault(f, []).append(m)
+    valid = []
+    for d in ctx['children'].get((org, room, agr['source']), []):
+        if d['kind'] != 'quotation':
+            continue
+        why = quote_checks(d, agr, now) or (None if d['id'] in letters else 'not received from ' + str(sender))
+        if explain is not None:
+            explain.append((d['id'], d.get('revision'), why))
+        if not why:
+            valid.append(d)
+    if not valid:
+        return None
+    best = max(valid, key=lambda d: d['revision'])
+    letter = max((m for d in valid if d['revision'] == best['revision'] for m in letters[d['id']]),
+                 key=lambda m: ts(m['at']))
+    annual_cost = annual(best['text'], 'Fleet') + annual(best['text'], 'Dispatch')
+    once = sum(a for name, a, p in lines(best['text']) if name.lower() == 'mobilisation' and p == 'once')
+    increase = annual_cost - agr['current']
+    return {'quote': best['id'],
+            'letter': letter['id'],
+            'annual': annual_cost,
+            'increase': increase,
+            'bps': round_half_away(10000 * increase, agr['current']),
+            'year_one': annual_cost + once}
+
+
+def answer(q, ctx):
+    """Apply the access gate, then return the agreement and price groups (others not implemented yet)."""
+    now = ts(q['at'])
+    task = ctx['tasks'].get((q['org'], q['task']))
+    if not task or not can_view(q, task, ctx, now):
+        return {g: None for g in GROUPS}
+    agr = agreement(task, ctx, now)
+    return {'agreement': agr, 'price': price(task, agr, ctx, now)}
+
+
+def main():
+    """Read one data folder and print one JSON line per question."""
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("folder", type=Path, help="Directory containing questions.jsonl")
+    args = cli.parse_args()
+    ctx = prepare({name: list(read(args.folder, name)) for name in TABLES})
+    for q in read(args.folder, "questions"):
+        print(json.dumps(dict(answer(q, ctx), q=q['id']), allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()
