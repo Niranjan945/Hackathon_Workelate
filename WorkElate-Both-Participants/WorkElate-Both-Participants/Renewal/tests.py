@@ -71,9 +71,22 @@ def main():
                      if 'room0d8cfacf8903' in l]
             append_lines(dup / (table + '.jsonl'), pilot)
             counts[table] += len(pilot)
-        code, out, _ = run(dup)
-        results.append(report('(a) duplicated events -> identical output', code == 0 and out == expected,
+        code, out, err = run(dup)
+        results.append(report('(a) duplicated events -> identical output, no conflict warning',
+                              code == 0 and out == expected and 'conflict' not in err,
                               ', '.join('%s+%d' % kv for kv in sorted(counts.items()))))
+
+        # (a2) same id, different content: keep the first copy, warn "conflict", output unchanged
+        clash = fresh_copy(root, 'clash')
+        mail = clash / 'mail.jsonl'
+        original = next(json.loads(l) for l in mail.read_text(encoding='utf-8').splitlines()
+                        if '"x1621e74b446a"' in l)          # Nisha's real HOLD receipt in the pilot
+        rewritten = dict(original, at='2026-12-14T15:00+05:30', body='HOLD rewritten history')
+        append_lines(mail, [json.dumps(rewritten)])
+        code, out, err = run(clash)
+        results.append(report('(a) conflicting duplicate id -> first copy kept, conflict warned',
+                              code == 0 and out == expected and 'conflict: mail id x1621e74b446a' in err,
+                              next((l for l in err.splitlines() if 'conflict' in l), 'no conflict warning')))
 
         # (b1) an unparseable line must be skipped with a warning
         bad = fresh_copy(root, 'corrupt')

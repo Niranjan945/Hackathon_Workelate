@@ -37,21 +37,31 @@ def read(folder, name):
                 warn('%s.jsonl line %d skipped: not a JSON object' % (name, number))
 
 
-def dedupe(records):
-    """Keep one record per id (the first seen), so a replayed duplicate event line changes nothing."""
-    seen, out = set(), []
+def fingerprint(record):
+    """A hash of the record's canonical JSON, used to tell an exact replay from a conflicting copy."""
+    return hash(json.dumps(record, sort_keys=True, ensure_ascii=False))
+
+
+def dedupe(records, name='records'):
+    """Keep one record per id (the first seen); an identical replay is silent, a different copy warns 'conflict'."""
+    seen, out = {}, []
     for r in records:
-        key = r.get('id', json.dumps(r, sort_keys=True))
-        if key not in seen:
-            seen.add(key)
+        key = r.get('id')
+        if key is None:
+            key = fingerprint(r)
+        first = seen.get(key)
+        if first is None:
+            seen[key] = r
             out.append(r)
+        elif first != r:  # content compared only when an id repeats, so the common path costs nothing extra
+            warn('conflict: %s id %s repeated with different content; kept the first copy' % (name, key))
     return out
 
 
 def load(folder):
     """Read every table and the questions from a folder, deduplicated by record id."""
-    tables = {name: dedupe(read(folder, name)) for name in TABLES}
-    return tables, dedupe(read(folder, 'questions'))
+    tables = {name: dedupe(read(folder, name), name) for name in TABLES}
+    return tables, dedupe(read(folder, 'questions'), 'questions')
 
 
 def ts(text):
@@ -91,7 +101,7 @@ ROOM_TABLES = ('mail', 'policy', 'signoffs', 'chat', 'handoffs', 'reminders')
 
 def prepare(tables):
     """Index the tables by id and by (org, room) so each question can look things up quickly."""
-    ctx = {'tasks': {}, 'docs': {}, 'access': {}, 'children': {}, 'staff_by_email': {}, 'seen': set()}
+    ctx = {'tasks': {}, 'docs': {}, 'access': {}, 'children': {}, 'staff_by_email': {}, 'seen': {}}
     for name in ROOM_TABLES:
         ctx[name] = {}
     for name in TABLES:
@@ -104,8 +114,10 @@ def add_record(ctx, name, r):
     """Insert one record into the indexes (used at load and for live updates); a repeated id is ignored."""
     key = (name, r.get('id'))
     if r.get('id') is not None and key in ctx['seen']:
+        if ctx['seen'][key] != r:
+            warn('conflict: %s id %s repeated with different content; kept the first copy' % (name, r.get('id')))
         return False
-    ctx['seen'].add(key)
+    ctx['seen'][key] = r  # a reference to the first copy, not a copy
     if name == 'tasks':
         ctx['tasks'][(r['org'], r['id'])] = r
     elif name == 'documents':
