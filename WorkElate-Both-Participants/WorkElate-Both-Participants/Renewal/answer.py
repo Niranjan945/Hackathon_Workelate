@@ -59,8 +59,10 @@ def prepare(tables):
     ctx = {'tasks': {(t['org'], t['id']): t for t in tables['tasks']},
            'docs': {(d['org'], d['id']): d for d in tables['documents']},
            'access': {}, 'children': {}, 'mail': {}}
-    for m in tables['mail']:
-        ctx['mail'].setdefault((m['org'], m['room']), []).append(m)
+    for name in ('mail', 'policy', 'signoffs', 'chat'):
+        ctx[name] = {}
+        for r in tables[name]:
+            ctx[name].setdefault((r['org'], r['room']), []).append(r)
     for a in tables['access']:
         ctx['access'].setdefault((a['org'], a['room'], a['viewer']), []).append(a)
     for d in tables['documents']:
@@ -182,14 +184,45 @@ def price(task, agr, ctx, now, explain=None):
             'year_one': annual_cost + once}
 
 
+def latest(rows, now):
+    """Return the row with the latest parsed `at` that is at or before now, or None."""
+    rows = [r for r in rows if ts(r['at']) <= now]
+    return max(rows, key=lambda r: ts(r['at'])) if rows else None
+
+
+def approval(task, prc, ctx, now):
+    """Apply the latest room policy: limit check, latest VP and Finance sign-offs on the exact quote, and the VP's latest task chat."""
+    org, room = task['org'], task['room']
+    pol = latest(ctx['policy'].get((org, room), []), now)
+    if not pol:
+        return None
+    over = bool(prc) and (prc['bps'] > pol['max_bps'] or prc['year_one'] > pol['year_one_limit'])
+    signs = [s for s in ctx['signoffs'].get((org, room), []) if prc and s['quote'] == prc['quote']]
+    vp = latest([s for s in signs if s['by'] == pol['vp']], now)
+    fin = latest([s for s in signs if s['by'] == pol['finance']], now)
+    vp_ok = vp is not None and (vp['decision'] == 'exception' if over else vp['decision'] in ('approved', 'exception'))
+    fin_ok = fin is not None and fin['decision'] == 'cleared'
+    # Chat can pause contact but never approves a price.
+    chat = latest([c for c in ctx['chat'].get((org, room), [])
+                   if c['writer'] == pol['vp'] and c['link'] == task['id']], now)
+    return {'instruction': chat['id'] if chat else None,
+            'paused': bool(chat) and chat['text'].startswith('Pause supplier contact'),
+            'policy': pol['id'],
+            'vp': vp['id'] if vp else None,
+            'finance': fin['id'] if fin else None,
+            'over_limit': over,
+            'cleared': vp_ok and fin_ok}
+
+
 def answer(q, ctx):
-    """Apply the access gate, then return the agreement and price groups (others not implemented yet)."""
+    """Apply the access gate, then return the agreement, price and approval groups (others not implemented yet)."""
     now = ts(q['at'])
     task = ctx['tasks'].get((q['org'], q['task']))
     if not task or not can_view(q, task, ctx, now):
         return {g: None for g in GROUPS}
     agr = agreement(task, ctx, now)
-    return {'agreement': agr, 'price': price(task, agr, ctx, now)}
+    prc = price(task, agr, ctx, now)
+    return {'agreement': agr, 'price': prc, 'approval': approval(task, prc, ctx, now)}
 
 
 def main():
