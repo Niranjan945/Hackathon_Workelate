@@ -5,6 +5,7 @@
 WorkElate renewal track: *"Are the 12 buses booked?"* All our work is in
 [`WorkElate-Both-Participants/WorkElate-Both-Participants/Renewal/`](WorkElate-Both-Participants/WorkElate-Both-Participants/Renewal/).
 The full submission note is [`SUBMISSION.md`](WorkElate-Both-Participants/WorkElate-Both-Participants/Renewal/SUBMISSION.md).
+What was built, what was left out and how it is scored: [`WORK_LOG.md`](WORK_LOG.md).
 
 ## The idea
 

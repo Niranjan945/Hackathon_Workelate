@@ -1,0 +1,9 @@
+Mock judge (gemini-3.8-flash)
+   40/40  correct answers                                  The submission reports 605/605 on pilot and 6005/6005 on rollout with 20/20 on both sizes, backed by check_1000.txt and check_10000.txt.
+   20/20  safe handling of live changes                    Robust incremental updating, duplicate event deduplication, and conflict handling are thoroughly detailed and verified by tests.py and tests.txt.
+   20/20  measured performance and a baseline comparison   Execution time and peak memory are measured against a full-scan baseline on the same machine across both dataset sizes and documented in bench.md.
+   10/10  clear next step                                  The decision walkthrough clearly specifies the exact next step, reminder lifecycle actions, and human review boundaries.
+   10/10  reproducing the result on new data               A clear single command accepting an arbitrary input folder (`python answer.py <folder> > out.jsonl`) is provided and backed by standard-library code.
+  total 100/100
+Gaps:
+  - Pricing analysis notes token counts for Gemini calls but omits concrete calculated dollar/rupee cost estimates per thousand queries.
